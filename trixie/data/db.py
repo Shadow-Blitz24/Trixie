@@ -38,7 +38,9 @@ CREATE TABLE IF NOT EXISTS users (
     name          TEXT NOT NULL,
     password_hash TEXT NOT NULL,
     salt          TEXT NOT NULL,
-    city          TEXT DEFAULT ''
+    city          TEXT DEFAULT '',
+    lat           REAL,
+    lon           REAL
 );
 CREATE TABLE IF NOT EXISTS items (
     id         INTEGER PRIMARY KEY,
@@ -65,6 +67,10 @@ def init_db(path: Path | None = None) -> None:
         cols = {r["name"] for r in c.execute("PRAGMA table_info(items)")}
         if "photo" not in cols:  # databases made before photos existed
             c.execute("ALTER TABLE items ADD COLUMN photo TEXT")
+        ucols = {r["name"] for r in c.execute("PRAGMA table_info(users)")}
+        for col in ("lat", "lon"):  # databases made before live weather existed
+            if col not in ucols:
+                c.execute(f"ALTER TABLE users ADD COLUMN {col} REAL")
 
 
 # ---------- users ----------
@@ -101,8 +107,13 @@ def check_login(email: str, password: str, path: Path | None = None) -> dict | N
 
 def get_user(user_id: int, path: Path | None = None) -> dict | None:
     with connect(path) as c:
-        row = c.execute("SELECT id, email, name, city FROM users WHERE id = ?", (user_id,)).fetchone()
+        row = c.execute("SELECT id, email, name, city, lat, lon FROM users WHERE id = ?", (user_id,)).fetchone()
     return dict(row) if row else None
+
+
+def set_city(user_id: int, label: str, lat: float, lon: float, path: Path | None = None) -> None:
+    with connect(path) as c:
+        c.execute("UPDATE users SET city = ?, lat = ?, lon = ? WHERE id = ?", (label[:120], lat, lon, user_id))
 
 
 # ---------- wardrobe ----------

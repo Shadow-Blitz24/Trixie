@@ -10,7 +10,10 @@ Trixie is an AI personal stylist for men. Tell her where you're going and she pi
 - **Today's look:** an outfit for the occasion you pick, from the clothes you own
 - **Wardrobe:** see, search and add your clothes
 - **Add a piece:** add an item with a photo, its colour, type and how dressy it is
-- **Outfit brain:** plain Python rules decide what goes together. The AI only talks and reads photos; it never picks the clothes.
+- **Live weather:** set your city and outfits adapt to rain and heat (Open-Meteo, no key needed)
+- **Ask Trixie:** type "dress me for my cousin's sangeet" and she picks the occasion for you
+- **Photo tagging:** upload a photo and Trixie fills in the type, colour and how dressy it is
+- **Outfit brain:** plain Python rules decide what goes together. The AI only understands requests and reads photos; it never picks the clothes. Without an API key, the app still works using keywords.
 
 ## How it works
 
@@ -28,7 +31,8 @@ You ──> App screens (NiceGUI) ──> Outfit brain (Python rules) ──> Yo
 | Outfit brain | Plain Python + Pydantic | Predictable and testable |
 | Storage | SQLite | Built into Python, no server |
 | AI | Nemotron 3 Nano Omni (NVIDIA API) | Free tier, reads text and images |
-| Tests | pytest | Checks the outfit rules |
+| Weather | Open-Meteo | Free, no API key |
+| Tests | pytest | Checks the rules, storage and AI fallbacks |
 
 ## Run it
 
@@ -54,6 +58,7 @@ Run the tests with `pytest`.
 trixie/
   brain/   outfit rules and scoring
   data/    wardrobe storage
+  services/ Nemotron AI and weather, each with a fallback
   ui/      app screens
 tests/     pytest tests
 docs/      screenshots

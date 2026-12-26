@@ -84,3 +84,11 @@ def test_demo_wedding_look_uses_juttis_not_office_shoes(db):
     look = recommend(list_items(uid, db), Request(occasion="wedding", weather=Weather(temp_c=26)))[0]
     kinds = {i.kind for i in look.items}
     assert "juttis" in kinds and "derbies" not in kinds
+
+
+def test_saving_a_city(db):
+    from trixie.data.db import get_user, set_city
+    uid = create_user("a@b.com", "A", "goodpassword", db)
+    set_city(uid, "Bengaluru, Karnataka, India", 12.97, 77.59, db)
+    user = get_user(uid, db)
+    assert user["city"].startswith("Bengaluru") and user["lat"] == 12.97

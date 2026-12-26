@@ -2,7 +2,7 @@
 import pytest
 
 from trixie.brain.colors import is_neutral, pair_score
-from trixie.brain.engine import missing_for, recommend
+from trixie.brain.engine import missing_for, partial_look, recommend
 from trixie.brain.models import Category as C
 from trixie.brain.models import Item, Request, Style, Weather
 from trixie.brain.rules import hard_rule_breaks
@@ -111,3 +111,14 @@ def test_accessories_keep_one_metal_tone(wardrobe):
     names = [i.name for i in look.items]
     assert "Gold watch" in names and "Gold ring" in names
     assert "Silver ring" not in names
+
+
+def test_no_shoes_says_so_and_still_shows_top_and_bottom():
+    no_shoes = [
+        item(1, "Black tee", C.TOP, "tee", "#1A1A1A", 1),
+        item(2, "Black jeans", C.BOTTOM, "jeans", "#1A1A1A", 2),
+    ]
+    req = Request(occasion="casual")
+    assert recommend(no_shoes, req) == []
+    assert "You haven't added any shoes yet" in missing_for(no_shoes, req)
+    assert partial_look(no_shoes, req).names() == ["Black tee", "Black jeans"]

@@ -63,11 +63,26 @@ def recommend(wardrobe: list[Item], request: Request, n: int = 3) -> list[Outfit
 
 
 def missing_for(wardrobe: list[Item], request: Request) -> list[str]:
-    """When nothing fits, say what is missing (e.g. no formal shoes)."""
+    """When nothing fits, say what is missing, e.g. "You haven't added any shoes yet"."""
     gaps = []
     for cat, label in [(Category.TOP, "tops"), (Category.BOTTOM, "bottoms"), (Category.SHOES, "shoes")]:
         pieces = _by(wardrobe, cat)
+        if not pieces:
+            gaps.append(f"You haven't added any {label} yet")
+            continue
         ok = [p for p in pieces if not any("too" in b or "calls for" in b for b in hard_rule_breaks([p], request))]
         if not ok:
-            gaps.append(f"No {label} that suit this occasion")
+            gaps.append(f"None of your {label} suit this occasion")
     return gaps
+
+
+def partial_look(wardrobe: list[Item], request: Request) -> Outfit | None:
+    """Best top + bottom when there are no suitable shoes yet, so the user sees what's close."""
+    best: Outfit | None = None
+    for top, bottom in product(_by(wardrobe, Category.TOP), _by(wardrobe, Category.BOTTOM)):
+        if hard_rule_breaks([top, bottom], request):
+            continue
+        s, reasons = score([top, bottom], request)
+        if best is None or s > best.score:
+            best = Outfit(items=[top, bottom], score=s, reasons=reasons)
+    return best

@@ -5,26 +5,23 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from nicegui import app, ui
+from urllib.parse import quote
 
-from trixie.brain.engine import missing_for, recommend
+from nicegui import app, run, ui
+
+from trixie.brain.engine import missing_for, partial_look, recommend
 from trixie.brain.models import Category, Request, Weather
 from trixie.brain.rules import OCCASIONS
 from trixie.data import db
 from trixie.data.seed import ensure_demo_user
+from trixie.services import ai, weather
 
 from .glyphs import drawing
 from .theme import app_page, html, icon, orb, setup_page, toast
 
 UPLOADS = Path(__file__).resolve().parents[2] / "uploads"
 
-KINDS = {
-    "top": ["shirt", "tee", "polo", "kurta", "overshirt"],
-    "bottom": ["chinos", "jeans", "trousers", "shorts", "churidar", "pyjama"],
-    "shoes": ["sneakers", "loafers", "derbies", "boots", "juttis", "mojaris"],
-    "layer": ["jacket", "blazer", "nehru jacket", "overshirt"],
-    "accessory": ["watch", "ring", "pendant", "spectacles", "bracelet"],
-}
+KINDS = ai.KINDS
 ETHNIC_KINDS = {"kurta", "churidar", "pyjama", "juttis", "mojaris", "nehru jacket"}
 CATEGORY_LABELS = {"top": "Tops", "bottom": "Bottoms", "shoes": "Shoes", "layer": "Layers", "accessory": "Accessories"}
 FORMALITY_LABELS = {1: "Gym / lounge", 2: "Casual", 3: "Smart casual", 4: "Formal", 5: "Festive / wedding"}
@@ -67,7 +64,7 @@ def item_tile(item, size: int = 84, height: int = 112) -> None:
 def look_card(look, on_wear, on_next, index: int, total: int) -> None:
     clothes = [i for i in look.items if i.category != Category.ACCESSORY]
     extras = [i for i in look.items if i.category == Category.ACCESSORY]
-    with ui.element("section").classes("glass").style("padding:16px;display:flex;flex-direction:column;gap:14px"):
+    with ui.element("section").classes("glass").style("width:100%;box-sizing:border-box;padding:16px;display:flex;flex-direction:column;gap:14px"):
         with ui.row().classes("items-center justify-between w-full no-wrap"):
             ui.label("Today's look").classes("display").style("font-size:22px;font-weight:600")
             ui.label(f"{index + 1} of {total}").classes("muted").style("font-size:13px")
@@ -171,20 +168,28 @@ def signin_page() -> None:
 # ---------- home ----------
 
 @ui.page("/")
-def home_page() -> None:
+def home_page(occasion: str = "casual", note: str = "") -> None:
     user = signed_in_or_redirect()
     if not user:
         return
-    state = {"occasion": "casual", "index": 0}
-    weather = Weather(temp_c=26, raining=False)  # replaced by live weather in Phase 5
+    state = {"occasion": occasion if occasion in OCCASIONS else "casual", "index": 0,
+             "weather": Weather(temp_c=26, raining=False)}
+    city = (user.get("city") or "").split(",")[0]
 
     with app_page("", user["name"], "Trixie"):
         ui.label(f"{greeting()}, {first_name(user)}").classes("display").style("font-size:32px;font-weight:600;line-height:1.15")
-        ui.label(f"{weather.temp_c:.0f}° · {'rain expected' if weather.raining else 'clear'}").classes("muted").style("margin-top:-12px")
+        with ui.row().classes("items-center").style("gap:6px;margin-top:-12px"):
+            weather_lbl = ui.label("Checking the weather…" if user.get("lat") is not None else "").classes("muted")
+            if user.get("lat") is None:
+                ui.link("Add your city for live weather", "/profile").style("color:var(--acText);font-weight:600;text-decoration:none")
+        if note:
+            with ui.row().classes("items-start no-wrap").style("gap:10px"):
+                orb(26)
+                ui.label(note[:200]).style("font-size:16px;line-height:1.45")
 
         ui.label("Dress me for").style("font-size:14px;font-weight:600;color:var(--muted);margin-bottom:-8px")
         chips_row = ui.row().style("gap:8px;flex-wrap:nowrap;overflow-x:auto;margin:0 -20px;padding:0 20px")
-        body = ui.column().classes("w-full").style("gap:14px")
+        body = ui.column().classes("w-full").style("gap:14px;align-items:stretch;width:100%")
 
     def wardrobe():
         return db.list_items(user["id"])
@@ -196,6 +201,7 @@ def home_page() -> None:
                 on = key == state["occasion"]
                 ui.button(occ.label, on_click=lambda k=key: pick(k)).props(
                     f'flat no-caps color={"white" if on else "dark"}').classes("tx-chip" + (" on" if on else ""))
+        ui.run_javascript("document.querySelector('.tx-chip.on')?.scrollIntoView({inline:'center',block:'nearest'})")
         body.clear()
         items = wardrobe()
         with body:
@@ -203,15 +209,27 @@ def home_page() -> None:
                 empty_state("Let's fill your wardrobe", "Add a few pieces you own and Trixie will start putting outfits together.",
                             "Add your first piece", "/add")
                 return
-            request = Request(occasion=state["occasion"], weather=weather)
+            request = Request(occasion=state["occasion"], weather=state["weather"])
             looks = recommend(items, request)
             if not looks:
                 gaps = missing_for(items, request) or ["Nothing in your wardrobe fits this yet"]
-                with ui.element("section").classes("glass").style("padding:20px;display:flex;flex-direction:column;gap:10px"):
-                    ui.label(f"Nothing fits {OCCASIONS[state['occasion']].label.lower()} yet").classes("display").style("font-size:22px;font-weight:600")
+                nearly = partial_look(items, request)
+                with ui.element("section").classes("glass").style("width:100%;box-sizing:border-box;padding:16px;display:flex;flex-direction:column;gap:12px"):
+                    if nearly:
+                        ui.label("Nearly there").classes("display").style("font-size:22px;font-weight:600")
+                        with ui.element("div").style("display:grid;grid-template-columns:repeat(3,1fr);gap:8px"):
+                            for it in nearly.items:
+                                with ui.column().style("gap:4px;min-width:0;width:100%"):
+                                    item_tile(it, 64, 96)
+                                    ui.label(it.name).style("font-size:12px;font-weight:500;line-height:1.25")
+                            html('<div class="tile-wrap"><div style="height:96px;border-radius:18px;border:2px dashed rgba(126,34,206,0.3);'
+                                 'display:flex;align-items:center;justify-content:center;color:var(--acText);font-size:13px;font-weight:600">+ Shoes</div></div>')
+                    else:
+                        ui.label(f"Nothing fits {OCCASIONS[state['occasion']].label.lower()} yet").classes("display").style("font-size:22px;font-weight:600")
                     for gap in gaps:
                         ui.label(gap).classes("muted")
-                    ui.link("Add a piece", "/add").classes("tx-btn tx-primary").style("align-self:flex-start")
+                    ui.link("Add shoes to finish this look" if nearly and any("shoes" in g for g in gaps) else "Add a piece", "/add").classes(
+                        "tx-btn tx-primary").style("align-self:flex-start")
                 return
             i = state["index"] % len(looks)
             look = looks[i]
@@ -232,7 +250,19 @@ def home_page() -> None:
         state["occasion"], state["index"] = key, 0
         render()
 
+    async def load_weather() -> None:
+        if user.get("lat") is None:
+            return
+        w = await run.io_bound(weather.current, user["lat"], user["lon"])
+        if w is None:
+            weather_lbl.set_text(f"Couldn't get the weather for {city}")
+            return
+        state["weather"] = w
+        weather_lbl.set_text(f"{w.temp_c:.0f}° in {city} · {'rain likely' if w.raining else 'no rain expected'}")
+        render()
+
     render()
+    ui.timer(0.1, load_weather, once=True)
 
 
 # ---------- wardrobe ----------
@@ -347,8 +377,14 @@ def add_page() -> None:
 
         with ui.element("section").classes("glass").style("padding:16px;display:flex;flex-direction:column;gap:8px"):
             ui.label("Photo (optional)").style("font-size:14px;font-weight:600")
-            ui.label("Lay one item flat in good light. In the next version Trixie will fill in the details from it.").classes("muted").style("font-size:13px")
+            ui.label("Lay one item flat in good light." + (" Trixie will fill in the details from it." if ai.enabled() else "")).classes("muted").style("font-size:13px")
             preview = ui.image().style("max-height:220px;border-radius:16px;display:none")
+            with ui.row().classes("items-center no-wrap").style("gap:10px") as reading:
+                ui.spinner(size="20px", color="purple")
+                ui.label("Reading colour, fabric and fit…").classes("muted").style("font-size:14px")
+            reading.set_visibility(False)
+            unsure_lbl = ui.label("").style("font-size:13px;font-weight:500;color:#92400E;background:#FEF3C7;padding:8px 12px;border-radius:12px")
+            unsure_lbl.set_visibility(False)
 
             async def on_upload(e) -> None:
                 ctype = e.file.content_type or ""
@@ -365,7 +401,30 @@ def add_page() -> None:
                 preview.set_source(f"/uploads/{rel}")
                 preview.style("display:block")
                 uploader.reset()
-                toast("Photo added")
+                if not ai.enabled():
+                    toast("Photo added")
+                    return
+                reading.set_visibility(True)
+                save.set_enabled(False)
+                tags = await run.io_bound(ai.tag_photo, data)
+                reading.set_visibility(False)
+                if not tags:
+                    toast("Couldn't read the photo. Fill in the details yourself.", ok=False)
+                    refresh()
+                    return
+                name.set_value(tags["name"])
+                category.set_value(tags["category"])
+                kind.set_options(KINDS[tags["category"]], value=tags["kind"])
+                color.set_value(tags["color"])
+                color_name.set_value(tags["color_name"])
+                formality.set_value(tags["formality"])
+                warm.set_value(tags["warmth"])
+                rain.set_value(tags["rain_ok"])
+                if tags["unsure"]:
+                    unsure_lbl.set_text("Trixie isn't sure about: " + ", ".join(tags["unsure"]).replace("_", " ") + ". Please check.")
+                    unsure_lbl.set_visibility(True)
+                refresh()
+                toast("Trixie filled in the details. Check them before saving.")
 
             uploader = ui.upload(on_upload=on_upload, auto_upload=True, max_file_size=8_000_000,
                       on_rejected=lambda: toast("Photo is too big (max 8 MB)", ok=False)).props(
@@ -436,20 +495,44 @@ def ask_page() -> None:
     setup_page("Ask Trixie")
     with ui.element("main").classes("tx-page").style("min-height:100vh;padding-bottom:24px"):
         with ui.row().classes("w-full justify-end"):
-            html(f'<a href="/" class="tx-btn" aria-label="Close" style="width:40px;min-height:40px;padding:0;color:var(--text)">'
+            html('<a href="/" class="tx-btn" aria-label="Close" style="width:40px;min-height:40px;padding:0;color:var(--text)">'
                  '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6 L18 18 M18 6 L6 18"></path></svg></a>')
-        with ui.column().classes("items-center w-full").style("gap:14px;text-align:center;margin-top:24px"):
-            orb(120)
+        with ui.column().classes("items-center w-full").style("gap:14px;text-align:center;margin-top:12px"):
+            orb(110)
             ui.label(f"Hi {first_name(user)}. What do you need?").classes("display").style("font-size:28px;font-weight:600;line-height:1.2")
-            ui.label("Pick something below. Talking to Trixie arrives in the next step.").classes("muted")
-        with ui.element("div").style("display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px"):
+            hint = ui.label("Try “Dress me for Rahul's wedding” or “job interview tomorrow”.").classes("muted")
+        with ui.row().classes("w-full no-wrap items-center glass").style("gap:6px;padding:4px 6px 4px 16px;border-radius:28px;margin-top:8px"):
+            box = ui.input(placeholder="Type to Trixie…").props("borderless dense").classes("w-full").style("font-size:16px")
+            send = ui.button(icon="arrow_upward").props("round unelevated color=primary").style("min-width:44px;min-height:44px")
+        with ui.row().classes("items-center no-wrap").style("gap:10px") as thinking:
+            ui.spinner(size="20px", color="purple")
+            ui.label("Trixie is thinking…").classes("muted")
+        thinking.set_visibility(False)
+        if not ai.enabled():
+            ui.label("Offline mode: Trixie matches keywords. Add an NVIDIA API key to .env for the full AI.").classes("muted").style("font-size:12px;text-align:center")
+        with ui.element("div").style("display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px"):
             for href, ic, title, sub in [("/add", "camera", "Add a piece", "Snap something you own"),
-                                         ("/", "home", "Today's look", "From your wardrobe"),
-                                         ("/wardrobe", "hanger", "My wardrobe", "Everything you own"),
-                                         ("/looks", "heart", "Plan ahead", "Coming soon")]:
+                                         ("/?occasion=office", "hanger", "Office look", "For a work day"),
+                                         ("/?occasion=wedding", "heart", "Wedding look", "Ethnic and festive"),
+                                         ("/wardrobe", "search", "My wardrobe", "Everything you own")]:
                 html(f'<a href="{href}" class="glass" style="display:flex;flex-direction:column;gap:8px;padding:14px;text-decoration:none;color:var(--text);border-radius:20px">'
                      f'<span style="width:40px;height:40px;border-radius:13px;background:var(--soft);color:var(--acText);display:flex;align-items:center;justify-content:center">{icon(ic, 20)}</span>'
                      f'<b style="font-size:15px">{title}</b><span class="muted" style="font-size:12px;margin-top:-4px">{sub}</span></a>')
+
+    async def ask() -> None:
+        text = (box.value or "").strip()
+        if not text:
+            hint.set_text("Type what you're dressing for first.")
+            return
+        send.disable()
+        thinking.set_visibility(True)
+        result = await run.io_bound(ai.parse_request, text)
+        occ = result["occasion"]
+        reply = result["reply"] or f"Here's what I'd wear for {OCCASIONS[occ].label.lower()}."
+        ui.navigate.to(f"/?occasion={occ}&note={quote(reply)}")
+
+    send.on_click(ask)
+    box.on("keydown.enter", ask)
 
 
 # ---------- profile ----------
@@ -473,6 +556,35 @@ def profile_page() -> None:
                 with ui.column().style("gap:0;padding:12px 14px;border-radius:16px;background:var(--soft)"):
                     ui.label(str(n)).style("font-size:22px;font-weight:700")
                     ui.label(lbl).classes("muted").style("font-size:12px")
+
+        ui.label("Your city").style("font-size:14px;font-weight:600;color:var(--muted);margin-bottom:-8px")
+        with ui.element("section").classes("glass").style("padding:14px 16px;display:flex;flex-direction:column;gap:10px"):
+            city_lbl = ui.label(user.get("city") or "Not set: add it for live weather").style("font-size:15px;font-weight:500")
+            with ui.row().classes("w-full no-wrap items-center").style("gap:8px"):
+                city_box = ui.input(placeholder="Search a city, e.g. Bengaluru").props("outlined dense").classes("tx-field").style("flex:1")
+                find = ui.button("Find").props("flat no-caps color=white").classes("tx-btn tx-primary").style("min-height:40px")
+            results = ui.column().classes("w-full").style("gap:6px")
+
+        async def search_city() -> None:
+            find.disable()
+            matches = await run.io_bound(weather.find_city, city_box.value or "")
+            find.enable()
+            results.clear()
+            with results:
+                if not matches:
+                    ui.label("No city found. Check the spelling.").classes("muted").style("font-size:13px")
+                for m in matches:
+                    ui.button(m["label"], on_click=lambda m=m: choose(m)).props("flat no-caps align=left color=dark").classes("tx-btn tx-ghost w-full").style("justify-content:flex-start;min-height:42px")
+
+        def choose(m: dict) -> None:
+            db.set_city(user["id"], m["label"], m["lat"], m["lon"])
+            city_lbl.set_text(m["label"])
+            results.clear()
+            city_box.set_value("")
+            toast(f"City set to {m['label'].split(',')[0]}. Home now uses live weather.")
+
+        find.on_click(search_city)
+        city_box.on("keydown.enter", search_city)
 
         def sign_out() -> None:
             app.storage.user.clear()

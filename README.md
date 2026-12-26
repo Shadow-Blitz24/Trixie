@@ -2,7 +2,7 @@
 
 Trixie is an AI personal stylist for men. Tell her where you're going and she picks an outfit from **your own wardrobe**, checking the weather and the occasion. Tap the orb to ask her for a look.
 
-> Status: **Version 1**. Version 2 will be built live, see [What's next](#whats-next).
+> Status: **Version 1**.
 
 <p>
   <img src="docs/signin.png" width="22%" alt="Sign-in screen with the Trixie orb">

@@ -1,0 +1,23 @@
+# Secrets: never upload these
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# App data (your own wardrobe and photos stay on your computer)
+*.db
+*.sqlite3
+uploads/
+.nicegui/
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

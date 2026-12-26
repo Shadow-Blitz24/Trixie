@@ -1,0 +1,113 @@
+"""Tests for the outfit brain. Run with: pytest"""
+import pytest
+
+from trixie.brain.colors import is_neutral, pair_score
+from trixie.brain.engine import missing_for, recommend
+from trixie.brain.models import Category as C
+from trixie.brain.models import Item, Request, Style, Weather
+from trixie.brain.rules import hard_rule_breaks
+
+
+def item(id, name, cat, kind, color, formality, **kw):
+    return Item(id=id, name=name, category=cat, kind=kind, color=color, formality=formality, **kw)
+
+
+@pytest.fixture
+def wardrobe():
+    return [
+        item(1, "White oxford shirt", C.TOP, "shirt", "#F7F7F2", 3),
+        item(2, "Olive tee", C.TOP, "tee", "#6B7A3A", 1),
+        item(3, "Green silk kurta", C.TOP, "kurta", "#1E6B4E", 5, style=Style.ETHNIC),
+        item(4, "Navy chinos", C.BOTTOM, "chinos", "#1F2A44", 3),
+        item(5, "Blue jeans", C.BOTTOM, "jeans", "#3B5A8C", 2),
+        item(6, "Cream churidar", C.BOTTOM, "churidar", "#EFE6D2", 5, style=Style.ETHNIC),
+        item(7, "White sneakers", C.SHOES, "sneakers", "#F2F2F2", 2),
+        item(8, "Tan suede loafers", C.SHOES, "loafers", "#B07A4A", 3, rain_ok=False),
+        item(9, "Brown juttis", C.SHOES, "juttis", "#6B3E1F", 5, style=Style.ETHNIC, rain_ok=False),
+        item(10, "Tan Nehru jacket", C.LAYER, "nehru jacket", "#C4955C", 5, style=Style.ETHNIC, warmth=2),
+        item(11, "Gold watch", C.ACCESSORY, "watch", "#C9A24A", 4),
+        item(12, "Silver ring", C.ACCESSORY, "ring", "#C0C0C0", 4),
+        item(13, "Black leather derbies", C.SHOES, "derbies", "#1A1A1A", 4),
+        item(14, "Gold ring", C.ACCESSORY, "ring", "#D4AF37", 4),
+    ]
+
+
+# ---------- colours ----------
+
+def test_navy_and_white_count_as_neutral():
+    assert is_neutral("#1F2A44")
+    assert is_neutral("#F7F7F2")
+
+
+def test_orange_and_magenta_clash():
+    assert pair_score("#E8732A", "#C026D3") < 0
+
+
+# ---------- hard rules ----------
+
+def test_juttis_never_go_with_a_shirt(wardrobe):
+    shirt, chinos, juttis = wardrobe[0], wardrobe[3], wardrobe[8]
+    breaks = hard_rule_breaks([shirt, chinos, juttis], Request(occasion="casual"))
+    assert any("ethnic" in b for b in breaks)
+
+
+def test_suede_is_out_when_it_rains(wardrobe):
+    shirt, chinos, loafers = wardrobe[0], wardrobe[3], wardrobe[7]
+    rainy = Request(occasion="office", weather=Weather(raining=True))
+    assert any("rain" in b for b in hard_rule_breaks([shirt, chinos, loafers], rainy))
+
+
+def test_tee_is_too_casual_for_office(wardrobe):
+    tee, chinos, sneakers = wardrobe[1], wardrobe[3], wardrobe[6]
+    assert any("too casual" in b for b in hard_rule_breaks([tee, chinos, sneakers], Request(occasion="office")))
+
+
+# ---------- recommendations ----------
+
+def test_wedding_look_is_kurta_churidar_juttis(wardrobe):
+    looks = recommend(wardrobe, Request(occasion="wedding"))
+    assert looks, "Expected at least one wedding look"
+    kinds = {i.kind for i in looks[0].items}
+    assert {"kurta", "churidar", "juttis"} <= kinds
+
+
+def test_office_in_the_rain_avoids_suede(wardrobe):
+    looks = recommend(wardrobe, Request(occasion="office", weather=Weather(raining=True)))
+    assert looks, "Expected at least one office look"
+    for look in looks:
+        assert all(i.rain_ok for i in look.items if i.category != C.ACCESSORY)
+
+
+def test_each_look_has_a_different_top(wardrobe):
+    looks = recommend(wardrobe, Request(occasion="casual"), n=3)
+    tops = [look.items[0].id for look in looks]
+    assert len(tops) == len(set(tops))
+
+
+def test_accessories_only_when_they_help(wardrobe):
+    office = recommend(wardrobe, Request(occasion="office"))[0]
+    kinds = {i.kind for i in office.items}
+    assert "watch" in kinds          # a watch suits the office
+    assert "ring" not in kinds       # a ring adds nothing there
+
+
+def test_no_heavy_layers_in_the_heat(wardrobe):
+    for look in recommend(wardrobe, Request(occasion="festive", weather=Weather(temp_c=34))):
+        assert all(i.warmth < 3 for i in look.items)
+
+
+def test_says_what_is_missing_when_nothing_fits():
+    only_casual = [
+        item(1, "Olive tee", C.TOP, "tee", "#6B7A3A", 1),
+        item(2, "Blue jeans", C.BOTTOM, "jeans", "#3B5A8C", 2),
+        item(3, "White sneakers", C.SHOES, "sneakers", "#F2F2F2", 2),
+    ]
+    assert recommend(only_casual, Request(occasion="wedding")) == []
+    assert missing_for(only_casual, Request(occasion="wedding"))
+
+
+def test_accessories_keep_one_metal_tone(wardrobe):
+    look = recommend(wardrobe, Request(occasion="wedding"))[0]
+    names = [i.name for i in look.items]
+    assert "Gold watch" in names and "Gold ring" in names
+    assert "Silver ring" not in names

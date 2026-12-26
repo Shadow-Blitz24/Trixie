@@ -1,0 +1,65 @@
+# Trixie
+
+Trixie is an AI personal stylist for men. Tell her where you're going and she picks an outfit from **your own wardrobe**, checking the weather and the occasion. Say "Hey Trixie" or tap the orb to talk to her.
+
+> Status: **Version 1** (in progress). Version 2 will be built live, see [What's next](#whats-next).
+
+## What V1 does
+
+- **Today's look:** an outfit for today from the clothes you own
+- **Wardrobe:** see, search and add your clothes
+- **Add a piece:** add an item with its colour, type and formality
+- **Outfit brain:** plain Python rules decide what goes together. The AI only talks and reads photos; it never picks the clothes.
+
+## How it works
+
+```
+You ──> App screens (NiceGUI) ──> Outfit brain (Python rules) ──> Your wardrobe (SQLite)
+                     │
+                     └──> Nemotron AI (optional): chat and reading clothing photos
+```
+
+## Tech stack
+
+| Part | Tool | Why |
+|---|---|---|
+| App | NiceGUI | Python only, real web app, free |
+| Outfit brain | Plain Python + Pydantic | Predictable and testable |
+| Storage | SQLite | Built into Python, no server |
+| AI | Nemotron 3 Nano Omni (NVIDIA API) | Free tier, reads text and images |
+| Tests | pytest | Checks the outfit rules |
+
+## Run it
+
+You need Python 3.10 or newer.
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate        # on Mac/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+copy .env.example .env        # on Mac/Linux: cp .env.example .env
+python -m trixie.main
+```
+
+Then open http://localhost:8080. The app works without an API key; add `NVIDIA_API_KEY` to `.env` to turn on chat.
+
+Run the tests with `pytest`.
+
+## Project layout
+
+```
+trixie/
+  brain/   outfit rules and scoring
+  data/    wardrobe storage
+  ui/      app screens
+tests/     pytest tests
+docs/      screenshots
+```
+
+## What's next
+
+V2 ideas are listed in the GitHub Issues.
+
+## Built with Claude
+
+I designed the screens, the user flows and the outfit rules. I built the code with Claude Code: I decided what to build, Claude helped write and review it, and I tested every step.

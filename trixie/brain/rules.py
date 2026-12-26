@@ -26,6 +26,7 @@ OCCASIONS: dict[str, Occasion] = {
 
 ETHNIC_ONLY_SHOES = {"juttis", "mojaris", "kolhapuris"}
 SPORTY_SHOES = {"sneakers", "trainers", "sports shoes"}
+OFFICE_SHOES = {"derbies", "oxfords", "brogues"}
 
 
 def occasion_for(request: Request) -> Occasion:
@@ -105,7 +106,17 @@ def score(outfit: list[Item], request: Request) -> tuple[float, list[str]]:
     avg = sum(levels) / len(levels)
     total += 1.0 - abs(avg - target) * 0.5
 
-    # 4. Weather comfort
+    # 4. Matching style: ethnic tops look best with ethnic shoes and jackets
+    top = next((i for i in clothes if i.category == Category.TOP), None)
+    if top is not None and top.style == Style.ETHNIC:
+        matched = [i for i in clothes if i.category in (Category.SHOES, Category.LAYER) and i.style == Style.ETHNIC]
+        total += 0.6 * len(matched)
+        if any(i.category == Category.SHOES for i in matched):
+            reasons.append("Ethnic from head to toe")
+        if any(i.category == Category.SHOES and i.kind in OFFICE_SHOES for i in clothes):
+            total -= 0.4
+
+    # 5. Weather comfort
     warmth = sum(i.warmth for i in clothes)
     if w.temp_c < 18:
         total += 0.3 * warmth
@@ -116,7 +127,7 @@ def score(outfit: list[Item], request: Request) -> tuple[float, list[str]]:
     if w.raining and all(i.rain_ok for i in clothes):
         reasons.append("Rain-ready")
 
-    # 5. Freshness: prefer things not worn recently
+    # 6. Freshness: prefer things not worn recently
     fresh = [i.days_since_worn for i in clothes]
     if all(d is None or d >= 7 for d in fresh):
         total += 0.5

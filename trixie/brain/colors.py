@@ -19,7 +19,7 @@ def is_neutral(hex_color: str) -> bool:
         return True
     if 200 <= hue <= 240 and light < 0.35:      # navy
         return True
-    if 20 <= hue <= 45 and sat < 0.55:          # beige, tan, khaki, brown
+    if 15 <= hue <= 45 and (sat < 0.6 or light < 0.4):  # beige, tan, khaki, brown
         return True
     return False
 

@@ -53,7 +53,8 @@ CREATE TABLE IF NOT EXISTS items (
     warmth     INTEGER NOT NULL DEFAULT 1,
     rain_ok    INTEGER NOT NULL DEFAULT 1,
     times_worn INTEGER NOT NULL DEFAULT 0,
-    last_worn  TEXT
+    last_worn  TEXT,
+    photo      TEXT
 );
 """
 
@@ -61,6 +62,9 @@ CREATE TABLE IF NOT EXISTS items (
 def init_db(path: Path | None = None) -> None:
     with connect(path) as c:
         c.executescript(SCHEMA)
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(items)")}
+        if "photo" not in cols:  # databases made before photos existed
+            c.execute("ALTER TABLE items ADD COLUMN photo TEXT")
 
 
 # ---------- users ----------
@@ -109,7 +113,7 @@ def _to_item(row: sqlite3.Row, today: date) -> Item:
         id=row["id"], name=row["name"], category=Category(row["category"]), kind=row["kind"],
         color=row["color"], color_name=row["color_name"], style=Style(row["style"]),
         formality=row["formality"], warmth=row["warmth"], rain_ok=bool(row["rain_ok"]),
-        times_worn=row["times_worn"], days_since_worn=days,
+        times_worn=row["times_worn"], days_since_worn=days, photo=row["photo"],
     )
 
 
@@ -119,10 +123,11 @@ def add_item(user_id: int, item: dict, path: Path | None = None) -> int:
     with connect(path) as c:
         cur = c.execute(
             """INSERT INTO items (user_id, name, category, kind, color, color_name, style,
-                                  formality, warmth, rain_ok)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                  formality, warmth, rain_ok, photo)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (user_id, checked.name, checked.category.value, checked.kind, checked.color,
-             checked.color_name, checked.style.value, checked.formality, checked.warmth, int(checked.rain_ok)),
+             checked.color_name, checked.style.value, checked.formality, checked.warmth, int(checked.rain_ok),
+             checked.photo),
         )
         return cur.lastrowid
 

@@ -34,6 +34,7 @@ class Item(BaseModel):
     rain_ok: bool = True               # False for suede, juttis and similar
     times_worn: int = 0
     days_since_worn: int | None = None  # None = never worn
+    photo: str | None = None           # file name of the user's photo, if any
 
 
 class Weather(BaseModel):

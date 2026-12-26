@@ -6,9 +6,10 @@ Trixie is an AI personal stylist for men. Tell her where you're going and she pi
 
 ## What V1 does
 
-- **Today's look:** an outfit for today from the clothes you own
+- **Sign in or try the demo:** your own account, or a demo wardrobe with 16 pieces
+- **Today's look:** an outfit for the occasion you pick, from the clothes you own
 - **Wardrobe:** see, search and add your clothes
-- **Add a piece:** add an item with its colour, type and formality
+- **Add a piece:** add an item with a photo, its colour, type and how dressy it is
 - **Outfit brain:** plain Python rules decide what goes together. The AI only talks and reads photos; it never picks the clothes.
 
 ## How it works
@@ -41,7 +42,9 @@ copy .env.example .env        # on Mac/Linux: cp .env.example .env
 python -m trixie.main
 ```
 
-Then open http://localhost:8080. The app works without an API key; add `NVIDIA_API_KEY` to `.env` to turn on chat.
+Then open http://localhost:8080 and press **Try the demo wardrobe**. The app works without an API key; add `NVIDIA_API_KEY` to `.env` to turn on chat.
+
+Your account, wardrobe (`trixie.db`) and photos (`uploads/`) stay on your computer and are never uploaded to GitHub.
 
 Run the tests with `pytest`.
 

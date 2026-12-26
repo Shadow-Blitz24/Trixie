@@ -1,8 +1,17 @@
 # Trixie
 
-Trixie is an AI personal stylist for men. Tell her where you're going and she picks an outfit from **your own wardrobe**, checking the weather and the occasion. Say "Hey Trixie" or tap the orb to talk to her.
+Trixie is an AI personal stylist for men. Tell her where you're going and she picks an outfit from **your own wardrobe**, checking the weather and the occasion. Tap the orb to ask her for a look.
 
-> Status: **Version 1** (in progress). Version 2 will be built live, see [What's next](#whats-next).
+> Status: **Version 1**. Version 2 will be built live, see [What's next](#whats-next).
+
+<p>
+  <img src="docs/signin.png" width="22%" alt="Sign-in screen with the Trixie orb">
+  <img src="docs/home.png" width="22%" alt="Home with a wedding look: green kurta, cream churidar, brown juttis, tan Nehru jacket">
+  <img src="docs/ask.png" width="22%" alt="Ask Trixie screen with a text box and quick actions">
+  <img src="docs/wardrobe.png" width="22%" alt="Wardrobe grid with search and category chips">
+</p>
+
+*Screenshots use the built-in demo wardrobe.*
 
 ## What V1 does
 
@@ -20,7 +29,7 @@ Trixie is an AI personal stylist for men. Tell her where you're going and she pi
 ```
 You ──> App screens (NiceGUI) ──> Outfit brain (Python rules) ──> Your wardrobe (SQLite)
                      │
-                     └──> Nemotron AI (optional): chat and reading clothing photos
+                     └──> Nemotron AI (optional): understands what you ask for
 ```
 
 ## Tech stack
@@ -66,7 +75,7 @@ docs/      screenshots
 
 ## What's next
 
-V2 ideas are listed in the GitHub Issues. Lessons from V1:
+V2 is planned in [docs/V2_PLAN.md](docs/V2_PLAN.md) and in the GitHub Issues: photo tagging that works, the Looks tab, and a "Should I buy this?" check. Lessons from V1:
 
 - NVIDIA's free tier answered text in about a second, but its photo routes timed out (Omni) or were retired (HTTP 410). `scripts/check_ai.py` tests each route separately, which is how this was found.
 - Every AI feature has a fallback, so the app keeps working when the AI doesn't.
@@ -74,3 +83,7 @@ V2 ideas are listed in the GitHub Issues. Lessons from V1:
 ## Built with Claude
 
 I designed the screens, the user flows and the outfit rules. I built the code with Claude Code: I decided what to build, Claude helped write and review it, and I tested every step.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

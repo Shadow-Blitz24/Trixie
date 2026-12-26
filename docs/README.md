@@ -1,1 +1,1 @@
-Screenshots of the app go here.
+Screenshots of the app (demo wardrobe) used in the main README.

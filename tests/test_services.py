@@ -69,3 +69,12 @@ def test_city_labels_drop_repeats():
     cities = weather.parse_cities({"results": [{"name": "Delhi", "admin1": "Delhi", "country": "India",
                                                 "latitude": 28.65, "longitude": 77.23}]})
     assert cities[0]["label"] == "Delhi, India"
+
+
+def test_photo_reading_is_off_without_a_vision_model(monkeypatch):
+    monkeypatch.setenv("NVIDIA_API_KEY", "test")
+    monkeypatch.setattr(ai, "VISION_MODEL", "")
+    called = []
+    monkeypatch.setattr(ai, "_ask", lambda *a, **k: called.append(1) or "{}")
+    assert ai.tag_photo(b"not used") is None
+    assert called == []          # no request is sent at all

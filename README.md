@@ -12,7 +12,7 @@ Trixie is an AI personal stylist for men. Tell her where you're going and she pi
 - **Add a piece:** add an item with a photo, its colour, type and how dressy it is
 - **Live weather:** set your city and outfits adapt to rain and heat (Open-Meteo, no key needed)
 - **Ask Trixie:** type "dress me for my cousin's sangeet" and she picks the occasion for you
-- **Photo tagging:** upload a photo and Trixie fills in the type, colour and how dressy it is
+- **Photos:** each piece can have your own photo. Automatic photo tagging is built but switched off: on NVIDIA's free tier one photo model timed out and another was retired, so it's planned for V2
 - **Outfit brain:** plain Python rules decide what goes together. The AI only understands requests and reads photos; it never picks the clothes. Without an API key, the app still works using keywords.
 
 ## How it works
@@ -66,7 +66,10 @@ docs/      screenshots
 
 ## What's next
 
-V2 ideas are listed in the GitHub Issues.
+V2 ideas are listed in the GitHub Issues. Lessons from V1:
+
+- NVIDIA's free tier answered text in about a second, but its photo routes timed out (Omni) or were retired (HTTP 410). `scripts/check_ai.py` tests each route separately, which is how this was found.
+- Every AI feature has a fallback, so the app keeps working when the AI doesn't.
 
 ## Built with Claude
 

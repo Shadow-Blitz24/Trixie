@@ -46,20 +46,58 @@ def add_accessories(outfit: Outfit, wardrobe: list[Item], request: Request) -> O
     return Outfit(items=outfit.items + [a for _, a in chosen.values()], score=round(outfit.score + extra, 3), reasons=outfit.reasons)
 
 
-def recommend(wardrobe: list[Item], request: Request, n: int = 3) -> list[Outfit]:
-    """The best n outfits, each with a different top so the choices feel different."""
+def recommend(wardrobe: list[Item], request: Request, n: int = 3, include: list[int] | None = None) -> list[Outfit]:
+    """The best n outfits.
+
+    Looks with different tops come first so the choices feel different; if there are fewer tops than n,
+    the rest are filled with other combinations. `include` = ids of pieces the user asked for by name.
+    """
     ranked = sorted(candidates(wardrobe, request), key=lambda o: o.score, reverse=True)
     picks: list[Outfit] = []
     used_tops: set[int] = set()
-    for outfit in ranked:
-        top_id = outfit.items[0].id
-        if top_id in used_tops:
+    if include:  # the best look with the pieces the user named goes first; the others stay available
+        wanted = set(include)
+        with_them = next((o for o in ranked if wanted <= {i.id for i in o.items}), None)
+        if with_them:
+            picks.append(with_them)
+            used_tops.add(with_them.items[0].id)
+    for outfit in ranked:                      # first pass: one look per top
+        if outfit.items[0].id in used_tops or outfit in picks:
             continue
-        picks.append(add_accessories(outfit, wardrobe, request))
-        used_tops.add(top_id)
+        picks.append(outfit)
+        used_tops.add(outfit.items[0].id)
         if len(picks) == n:
             break
-    return picks
+    for outfit in ranked:                      # second pass: fill up with other combinations
+        if len(picks) == n:
+            break
+        if outfit not in picks:
+            picks.append(outfit)
+    return [add_accessories(o, wardrobe, request) for o in picks]
+
+
+def mentioned_items(wardrobe: list[Item], text: str) -> list[int]:
+    """Pieces the user named, e.g. "black boots" -> the id of their black boots."""
+    from .colors import COLOR_NAMES
+    t = f" {text.lower()} "
+    colors_said = [c for c in COLOR_NAMES if f" {c} " in t or f" {c}," in t]
+    found = []
+    for item in wardrobe:
+        kind = item.kind.lower()
+        kind_said = any(f" {w} " in t or f" {w}," in t or f" {w}." in t
+                        for w in {kind, kind.rstrip("s"), kind + "s", item.name.lower()})
+        if not kind_said:
+            continue
+        if colors_said and (item.color_name or "").lower() not in colors_said and not any(c in item.name.lower() for c in colors_said):
+            continue
+        found.append(item.id)
+    # one piece per category, so "boots and sneakers" doesn't ask for two pairs of shoes at once
+    seen, result = set(), []
+    for item in wardrobe:
+        if item.id in found and item.category not in seen:
+            seen.add(item.category)
+            result.append(item.id)
+    return result
 
 
 def missing_for(wardrobe: list[Item], request: Request) -> list[str]:

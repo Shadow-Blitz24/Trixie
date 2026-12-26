@@ -16,6 +16,9 @@ from trixie.brain.rules import OCCASIONS
 log = logging.getLogger("trixie.ai")
 
 MODEL = os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning")
+# Reading clothing photos is off in V1: on NVIDIA's free tier the Omni model's photo route timed out
+# and nemotron-nano-12b-v2-vl was retired (HTTP 410). Set NVIDIA_VISION_MODEL in .env to turn it on.
+VISION_MODEL = os.getenv("NVIDIA_VISION_MODEL", "").strip()
 BASE_URL = os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1")
 
 CATEGORIES = {"top", "bottom", "shoes", "layer", "accessory"}
@@ -32,15 +35,19 @@ def enabled() -> bool:
     return bool(os.getenv("NVIDIA_API_KEY", "").strip())
 
 
-def _ask(messages: list[dict], max_tokens: int = 1024) -> str:
+def photos_enabled() -> bool:
+    return enabled() and bool(VISION_MODEL)
+
+
+def _ask(messages: list[dict], max_tokens: int = 1024, timeout: float = 40, model: str | None = None) -> str:
     """Send a chat to Nemotron and return its answer text (without any 'thinking' part).
 
     Thinking is switched off: these are quick, simple tasks, and thinking made photos time out.
     """
     from openai import BadRequestError, OpenAI  # imported here so the app starts even if this library breaks
 
-    client = OpenAI(api_key=os.environ["NVIDIA_API_KEY"], base_url=BASE_URL, timeout=60, max_retries=1)
-    args = dict(model=MODEL, messages=messages, temperature=0.2, max_tokens=max_tokens)
+    client = OpenAI(api_key=os.environ["NVIDIA_API_KEY"], base_url=BASE_URL, timeout=timeout, max_retries=0)
+    args = dict(model=model or MODEL, messages=messages, temperature=0.2, max_tokens=max_tokens)
     try:
         resp = client.chat.completions.create(
             **args, extra_body={"top_k": 1, "chat_template_kwargs": {"enable_thinking": False}})
@@ -100,7 +107,7 @@ def parse_request(text: str) -> dict:
             {"role": "user", "content": text},
         ], max_tokens=300)
     except Exception as e:  # network down, bad key, rate limit...
-        log.warning("AI request failed: %s", type(e).__name__)
+        log.warning("AI request failed: %s: %s", type(e).__name__, str(e)[:200])
         return fallback
     data = extract_json(answer) or {}
     occasion = str(data.get("occasion", "")).lower().strip()
@@ -162,7 +169,7 @@ def clean_tags(raw: dict) -> dict | None:
 
 def tag_photo(data: bytes) -> dict | None:
     """Ask Nemotron what's in a clothing photo. Returns cleaned tags, or None if it couldn't tell."""
-    if not enabled():
+    if not photos_enabled():
         return None
     try:
         small = shrink_photo(data)
@@ -180,11 +187,11 @@ def tag_photo(data: bytes) -> dict | None:
     )
     try:
         answer = _ask([{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": image_url}},  # image first, as NVIDIA's vision docs suggest
             {"type": "text", "text": prompt},
-            {"type": "image_url", "image_url": {"url": image_url}},
-        ]}], max_tokens=600)
+        ]}], max_tokens=600, model=VISION_MODEL)
     except Exception as e:
-        log.warning("Photo tagging failed: %s", type(e).__name__)
+        log.warning("Photo tagging failed: %s: %s", type(e).__name__, str(e)[:200])
         return None
     raw = extract_json(answer)
     return clean_tags(raw) if raw else None

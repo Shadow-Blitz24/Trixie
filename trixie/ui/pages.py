@@ -9,7 +9,8 @@ from urllib.parse import quote
 
 from nicegui import app, run, ui
 
-from trixie.brain.engine import missing_for, partial_look, recommend
+from trixie.brain.colors import COLOR_NAMES
+from trixie.brain.engine import mentioned_items, missing_for, partial_look, recommend
 from trixie.brain.models import Category, Request, Weather
 from trixie.brain.rules import OCCASIONS
 from trixie.data import db
@@ -80,7 +81,11 @@ def look_card(look, on_wear, on_next, index: int, total: int) -> None:
                 for r in look.reasons[:3]:
                     ui.label(r).classes("tx-tag")
         with ui.row().classes("w-full no-wrap").style("gap:10px"):
-            ui.button("Another look", on_click=on_next).props("flat no-caps unelevated color=dark").classes("tx-btn tx-ghost").style("flex:1")
+            nxt = ui.button("Another look" if total > 1 else "Only look for now", on_click=on_next).props(
+                "flat no-caps unelevated color=dark").classes("tx-btn tx-ghost").style("flex:1")
+            if total == 1:
+                nxt.disable()
+                nxt.classes("disabled").tooltip("Add more clothes for this occasion to get more looks")
             ui.button("Wear this", on_click=on_wear).props("flat no-caps unelevated color=white").classes("tx-btn tx-primary").style("flex:1.4")
 
 
@@ -168,12 +173,13 @@ def signin_page() -> None:
 # ---------- home ----------
 
 @ui.page("/")
-def home_page(occasion: str = "casual", note: str = "") -> None:
+def home_page(occasion: str = "casual", note: str = "", include: str = "") -> None:
     user = signed_in_or_redirect()
     if not user:
         return
     state = {"occasion": occasion if occasion in OCCASIONS else "casual", "index": 0,
-             "weather": Weather(temp_c=26, raining=False)}
+             "weather": Weather(temp_c=26, raining=False),
+             "include": [int(x) for x in include.split(",") if x.strip().isdigit()][:4]}
     city = (user.get("city") or "").split(",")[0]
 
     with app_page("", user["name"], "Trixie"):
@@ -210,7 +216,7 @@ def home_page(occasion: str = "casual", note: str = "") -> None:
                             "Add your first piece", "/add")
                 return
             request = Request(occasion=state["occasion"], weather=state["weather"])
-            looks = recommend(items, request)
+            looks = recommend(items, request, include=state["include"])
             if not looks:
                 gaps = missing_for(items, request) or ["Nothing in your wardrobe fits this yet"]
                 nearly = partial_look(items, request)
@@ -233,6 +239,11 @@ def home_page(occasion: str = "casual", note: str = "") -> None:
                 return
             i = state["index"] % len(looks)
             look = looks[i]
+            wanted = {it.id: it.name for it in items if it.id in state["include"]}
+            missing = [n for k, n in wanted.items() if k not in {x.id for x in look.items}]
+            if missing and i == 0:
+                ui.label(f"{', '.join(missing).capitalize()} didn't fit {OCCASIONS[state['occasion']].label.lower()}, so here's the closest look.").classes(
+                    "muted").style("font-size:13px")
 
             def wear() -> None:
                 db.mark_worn(user["id"], [it.id for it in look.items])
@@ -247,13 +258,15 @@ def home_page(occasion: str = "casual", note: str = "") -> None:
             look_card(look, wear, next_look, i, len(looks))
 
     def pick(key: str) -> None:
-        state["occasion"], state["index"] = key, 0
+        state["occasion"], state["index"], state["include"] = key, 0, []
         render()
 
     async def load_weather() -> None:
         if user.get("lat") is None:
             return
         w = await run.io_bound(weather.current, user["lat"], user["lon"])
+        if weather_lbl.is_deleted:
+            return
         if w is None:
             weather_lbl.set_text(f"Couldn't get the weather for {city}")
             return
@@ -377,11 +390,11 @@ def add_page() -> None:
 
         with ui.element("section").classes("glass").style("padding:16px;display:flex;flex-direction:column;gap:8px"):
             ui.label("Photo (optional)").style("font-size:14px;font-weight:600")
-            ui.label("Lay one item flat in good light." + (" Trixie will fill in the details from it." if ai.enabled() else "")).classes("muted").style("font-size:13px")
+            ui.label("Lay one item flat in good light." + (" Trixie will fill in the details from it." if ai.photos_enabled() else "")).classes("muted").style("font-size:13px")
             preview = ui.image().style("max-height:220px;border-radius:16px;display:none")
             with ui.row().classes("items-center no-wrap").style("gap:10px") as reading:
                 ui.spinner(size="20px", color="purple")
-                ui.label("Reading colour, fabric and fit…").classes("muted").style("font-size:14px")
+                ui.label("Reading colour, fabric and fit… you can fill in the details yourself meanwhile.").classes("muted").style("font-size:14px")
             reading.set_visibility(False)
             unsure_lbl = ui.label("").style("font-size:13px;font-weight:500;color:#92400E;background:#FEF3C7;padding:8px 12px;border-radius:12px")
             unsure_lbl.set_visibility(False)
@@ -401,22 +414,26 @@ def add_page() -> None:
                 preview.set_source(f"/uploads/{rel}")
                 preview.style("display:block")
                 uploader.reset()
-                if not ai.enabled():
+                if not ai.photos_enabled():
                     toast("Photo added")
                     return
                 reading.set_visibility(True)
-                save.set_enabled(False)
                 tags = await run.io_bound(ai.tag_photo, data)
+                if uploader.is_deleted:  # the user left the page while Trixie was reading
+                    return
                 reading.set_visibility(False)
                 if not tags:
                     toast("Couldn't read the photo. Fill in the details yourself.", ok=False)
                     refresh()
                     return
+                if (name.value or "").strip():  # the user already typed: don't overwrite their work
+                    toast("Trixie read the photo, but kept what you typed.")
+                    return
                 name.set_value(tags["name"])
                 category.set_value(tags["category"])
                 kind.set_options(KINDS[tags["category"]], value=tags["kind"])
-                color.set_value(tags["color"])
-                color_name.set_value(tags["color_name"])
+                guess = (tags["color_name"] or "").lower()
+                color_name.set_value(guess if guess in COLOR_NAMES else None)
                 formality.set_value(tags["formality"])
                 warm.set_value(tags["warmth"])
                 rain.set_value(tags["rain_ok"])
@@ -434,9 +451,9 @@ def add_page() -> None:
             name = ui.input("Name", placeholder="e.g. Navy chinos").props("outlined").classes("tx-field w-full")
             category = ui.select({k: v[:-1] if v.endswith("s") else v for k, v in CATEGORY_LABELS.items()}, label="Category", value="top").props("outlined").classes("tx-field w-full")
             kind = ui.select(KINDS["top"], label="Type", value="shirt").props("outlined").classes("tx-field w-full")
-            with ui.row().classes("w-full no-wrap items-end").style("gap:12px"):
-                color = ui.color_input("Colour", value="#1F2A44").props("outlined").classes("tx-field").style("flex:1")
-                color_name = ui.input("Colour name", placeholder="e.g. navy").props("outlined").classes("tx-field").style("flex:1")
+            color_name = ui.select({n: n.capitalize() for n in COLOR_NAMES}, label="Colour", value=None, with_input=True).props(
+                "outlined clearable").classes("tx-field w-full")
+            swatch = html('<div></div>')
             ui.label("How dressy is it?").style("font-size:14px;font-weight:600;margin-bottom:-6px")
             formality_lbl = ui.label(FORMALITY_LABELS[3]).classes("muted").style("font-size:13px")
             formality = ui.slider(min=1, max=5, step=1, value=3).props("markers color=purple")
@@ -449,7 +466,12 @@ def add_page() -> None:
 
     def refresh() -> None:
         formality_lbl.set_text(FORMALITY_LABELS[int(formality.value)])
-        ok = bool((name.value or "").strip()) and bool(color.value)
+        hexv = COLOR_NAMES.get(color_name.value or "")
+        swatch.set_content(f'<div style="display:flex;align-items:center;gap:8px;margin-top:-4px"><span style="width:22px;height:22px;border-radius:11px;'
+                           f'background:{hexv};box-shadow:inset 0 0 0 1px rgba(0,0,0,0.15)"></span><span class="muted" style="font-size:13px">'
+                           f'{(color_name.value or "").capitalize()}</span></div>' if hexv else
+                           '<div class="muted" style="font-size:13px;margin-top:-4px">Pick the closest colour</div>')
+        ok = bool((name.value or "").strip()) and bool(hexv)
         save.set_enabled(ok)
         save.classes(remove="disabled") if ok else save.classes("disabled")
 
@@ -457,18 +479,18 @@ def add_page() -> None:
         try:
             db.add_item(user["id"], dict(
                 name=name.value.strip(), category=category.value, kind=kind.value,
-                color=color.value, color_name=(color_name.value or "").strip(),
+                color=COLOR_NAMES[color_name.value], color_name=color_name.value,
                 style="ethnic" if kind.value in ETHNIC_KINDS else "western",
                 formality=int(formality.value), warmth=int(warm.value), rain_ok=bool(rain.value),
                 photo=photo["path"]))
         except ValueError:
-            toast("Couldn't save. Check the colour is a hex code like #1F2A44.", ok=False)
+            toast("Couldn't save. Check the details and try again.", ok=False)
             return
         toast(f"{name.value.strip()} added to your wardrobe")
         ui.navigate.to("/wardrobe")
 
     category.on_value_change(on_category)
-    for el in (name, color, formality):
+    for el in (name, color_name, formality):
         el.on_value_change(lambda _: refresh())
     save.on_click(do_save)
     refresh()
@@ -527,9 +549,12 @@ def ask_page() -> None:
         send.disable()
         thinking.set_visibility(True)
         result = await run.io_bound(ai.parse_request, text)
+        if send.is_deleted:
+            return
         occ = result["occasion"]
         reply = result["reply"] or f"Here's what I'd wear for {OCCASIONS[occ].label.lower()}."
-        ui.navigate.to(f"/?occasion={occ}&note={quote(reply)}")
+        named = mentioned_items(db.list_items(user["id"]), text)
+        ui.navigate.to(f"/?occasion={occ}&note={quote(reply)}&include={','.join(map(str, named))}")
 
     send.on_click(ask)
     box.on("keydown.enter", ask)
@@ -568,6 +593,8 @@ def profile_page() -> None:
         async def search_city() -> None:
             find.disable()
             matches = await run.io_bound(weather.find_city, city_box.value or "")
+            if find.is_deleted:
+                return
             find.enable()
             results.clear()
             with results:

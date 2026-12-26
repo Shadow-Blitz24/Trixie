@@ -92,3 +92,15 @@ def test_saving_a_city(db):
     set_city(uid, "Bengaluru, Karnataka, India", 12.97, 77.59, db)
     user = get_user(uid, db)
     assert user["city"].startswith("Bengaluru") and user["lat"] == 12.97
+
+
+def test_wrong_default_colours_are_repaired(db):
+    from trixie.data.db import connect
+    uid = create_user("a@b.com", "A", "goodpassword", db)
+    add_item(uid, dict(name="white sneaker", category="shoes", kind="sneakers", color="#1F2A44",
+                       color_name="white", formality=3), db)
+    add_item(uid, dict(name="navy chinos", category="bottom", kind="chinos", color="#1F2A44",
+                       color_name="navy", formality=3), db)
+    init_db(db)
+    colors = {i.name: i.color for i in list_items(uid, db)}
+    assert colors == {"white sneaker": "#F7F7F2", "navy chinos": "#1F2A44"}

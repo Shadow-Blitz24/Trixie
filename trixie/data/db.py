@@ -61,12 +61,23 @@ CREATE TABLE IF NOT EXISTS items (
 """
 
 
+def _repair_colors(c: sqlite3.Connection) -> None:
+    """Early versions saved the colour picker's default navy even when the user typed another colour name."""
+    from trixie.brain.colors import hex_for
+    rows = c.execute("SELECT id, color_name FROM items WHERE color = '#1F2A44' AND color_name != ''").fetchall()
+    for row in rows:
+        real = hex_for(row["color_name"])
+        if real and real != "#1F2A44":
+            c.execute("UPDATE items SET color = ? WHERE id = ?", (real, row["id"]))
+
+
 def init_db(path: Path | None = None) -> None:
     with connect(path) as c:
         c.executescript(SCHEMA)
         cols = {r["name"] for r in c.execute("PRAGMA table_info(items)")}
         if "photo" not in cols:  # databases made before photos existed
             c.execute("ALTER TABLE items ADD COLUMN photo TEXT")
+        _repair_colors(c)
         ucols = {r["name"] for r in c.execute("PRAGMA table_info(users)")}
         for col in ("lat", "lon"):  # databases made before live weather existed
             if col not in ucols:

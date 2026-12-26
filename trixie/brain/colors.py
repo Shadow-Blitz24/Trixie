@@ -3,6 +3,21 @@ from __future__ import annotations
 
 import colorsys
 
+# Common clothing colours: picking a name sets the exact colour, so the two can never disagree.
+COLOR_NAMES: dict[str, str] = {
+    "black": "#1A1A1A", "charcoal": "#36454F", "grey": "#8C8C8C", "white": "#F7F7F2", "cream": "#EFE6D2",
+    "beige": "#D8C4A0", "khaki": "#C3B091", "tan": "#C4955C", "brown": "#6B3E1F", "navy": "#1F2A44",
+    "blue": "#3B5A8C", "denim": "#4A6A9A", "sky blue": "#9CC3E6", "teal": "#1E7B7B", "olive": "#6B7A3A",
+    "green": "#1E6B4E", "mint": "#A8D5BA", "yellow": "#E8C547", "mustard": "#C9A227", "orange": "#E8732A",
+    "rust": "#C0592B", "red": "#B3261E", "maroon": "#6D1F2B", "pink": "#E7A1B0", "purple": "#6B3FA0",
+    "lavender": "#B8A6D9", "gold": "#C9A24A", "silver": "#C0C0C0",
+}
+
+
+def hex_for(name: str) -> str | None:
+    """Hex code for a colour name like "Sky Blue", or None if we don't know it."""
+    return COLOR_NAMES.get(name.strip().lower())
+
 
 def _hsl(hex_color: str) -> tuple[float, float, float]:
     """Hex like "#C0592B" -> (hue in degrees, saturation 0-1, lightness 0-1)."""

@@ -2,7 +2,7 @@
 import pytest
 
 from trixie.brain.colors import is_neutral, pair_score
-from trixie.brain.engine import missing_for, partial_look, recommend
+from trixie.brain.engine import mentioned_items, missing_for, partial_look, recommend
 from trixie.brain.models import Category as C
 from trixie.brain.models import Item, Request, Style, Weather
 from trixie.brain.rules import hard_rule_breaks
@@ -78,10 +78,12 @@ def test_office_in_the_rain_avoids_suede(wardrobe):
         assert all(i.rain_ok for i in look.items if i.category != C.ACCESSORY)
 
 
-def test_each_look_has_a_different_top(wardrobe):
+def test_different_tops_come_first(wardrobe):
     looks = recommend(wardrobe, Request(occasion="casual"), n=3)
     tops = [look.items[0].id for look in looks]
-    assert len(tops) == len(set(tops))
+    casual_tops = {1, 2}                       # the shirt and the tee; the silk kurta is too dressy
+    assert set(tops[:2]) == casual_tops        # both tops are shown before any top repeats
+    assert len(looks) == 3                     # and the third look is still filled in
 
 
 def test_accessories_only_when_they_help(wardrobe):
@@ -122,3 +124,32 @@ def test_no_shoes_says_so_and_still_shows_top_and_bottom():
     assert recommend(no_shoes, req) == []
     assert "You haven't added any shoes yet" in missing_for(no_shoes, req)
     assert partial_look(no_shoes, req).names() == ["Black tee", "Black jeans"]
+
+
+@pytest.fixture
+def mikeys():
+    """A real wardrobe from testing: one casual top, so only one look before the fix."""
+    return [
+        item(17, "black tee", C.TOP, "tee", "#1A1A1A", 2, color_name="black"),
+        item(18, "black kurta", C.TOP, "kurta", "#1A1A1A", 5, style=Style.ETHNIC, color_name="black"),
+        item(19, "black jeans", C.BOTTOM, "jeans", "#1A1A1A", 2, color_name="black"),
+        item(20, "white sneaker", C.SHOES, "sneakers", "#F7F7F2", 3, color_name="white"),
+        item(21, "black boots", C.SHOES, "boots", "#1A1A1A", 3, color_name="black"),
+    ]
+
+
+def test_more_looks_when_there_is_only_one_top(mikeys):
+    looks = recommend(mikeys, Request(occasion="casual"))
+    assert len(looks) == 2   # tee + jeans with sneakers, and with boots
+
+
+def test_named_pieces_are_found(mikeys):
+    assert mentioned_items(mikeys, "a casual look with my black boots") == [21]
+    assert mentioned_items(mikeys, "something with the white sneakers") == [20]
+    assert mentioned_items(mikeys, "dinner tonight") == []
+
+
+def test_named_pieces_come_first_but_other_looks_stay(mikeys):
+    looks = recommend(mikeys, Request(occasion="casual"), include=[21])
+    assert "black boots" in looks[0].names()
+    assert len(looks) == 2 and "white sneaker" in looks[1].names()

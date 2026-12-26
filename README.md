@@ -82,7 +82,7 @@ V2 is planned in [docs/V2_PLAN.md](docs/V2_PLAN.md) and in the GitHub Issues: ph
 
 ## Built with Claude
 
-I designed the screens, the user flows and the outfit rules. I built the code with Claude Code: I decided what to build, Claude helped write and review it, and I tested every step.
+I designed the screens, the user flows and the outfit rules. I built V1 with Claude in the Claude app: I decided what to build, Claude helped write, test and review the code, and I ran and checked every step on my own machine. V2 will be built live with Claude Code.
 
 ## Licence
 

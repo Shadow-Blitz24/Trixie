@@ -73,17 +73,6 @@ tests/     pytest tests
 docs/      screenshots
 ```
 
-## What's next
-
-V2 is planned in [docs/V2_PLAN.md](docs/V2_PLAN.md) and in the GitHub Issues: photo tagging that works, the Looks tab, and a "Should I buy this?" check. Lessons from V1:
-
-- NVIDIA's free tier answered text in about a second, but its photo routes timed out (Omni) or were retired (HTTP 410). `scripts/check_ai.py` tests each route separately, which is how this was found.
-- Every AI feature has a fallback, so the app keeps working when the AI doesn't.
-
-## Built with Claude
-
-I designed the screens, the user flows and the outfit rules. I built V1 with Claude in the Claude app: I decided what to build, Claude helped write, test and review the code, and I ran and checked every step on my own machine. V2 will be built live with Claude Code.
-
 ## Licence
 
 MIT. See [LICENSE](LICENSE).

@@ -1,6 +1,6 @@
 # Trixie V2: plan
 
-V2 will be built live with Claude Code. Each item below is also a GitHub Issue.
+Each item below is also a GitHub Issue.
 
 ## 1. Photo tagging that works
 Upload a photo and Trixie fills in the type, colour and dressiness.

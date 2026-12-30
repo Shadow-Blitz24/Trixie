@@ -45,6 +45,10 @@ html,body{margin:0;background:#F7F3FA;color:var(--text);font-family:Inter,system
 .tx-btn[disabled],.tx-btn.disabled{opacity:.4;pointer-events:none}
 .tx-btn.q-btn{text-transform:none}
 .tx-primary,.tx-primary.q-btn{color:#fff!important}
+.tx-query {
+  background: #16121F; color: #fff; padding: 10px 14px; border-radius: 18px 18px 4px 18px;
+  font-size: 15px; line-height: 1.4; word-break: break-word;
+}
 .tx-ghost.q-btn,.tx-chip.q-btn{color:var(--text)!important}
 .tx-chip.on.q-btn{color:#fff!important}
 .tx-link.q-btn{color:var(--acText)!important}

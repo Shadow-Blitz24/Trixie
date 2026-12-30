@@ -2,7 +2,7 @@
 import pytest
 
 from trixie.brain.colors import is_neutral, pair_score
-from trixie.brain.engine import mentioned_items, missing_for, partial_look, recommend
+from trixie.brain.engine import mentioned_items, missing_for, named_pieces, not_found, partial_look, recommend
 from trixie.brain.models import Category as C
 from trixie.brain.models import Item, Request, Style, Weather
 from trixie.brain.rules import hard_rule_breaks
@@ -149,7 +149,102 @@ def test_named_pieces_are_found(mikeys):
     assert mentioned_items(mikeys, "dinner tonight") == []
 
 
-def test_named_pieces_come_first_but_other_looks_stay(mikeys):
+def test_every_look_uses_the_named_pieces(mikeys):
     looks = recommend(mikeys, Request(occasion="casual"), include=[21])
-    assert "black boots" in looks[0].names()
-    assert len(looks) == 2 and "white sneaker" in looks[1].names()
+    assert looks and all("black boots" in look.names() for look in looks)
+
+
+def test_named_pieces_that_cannot_fit_fall_back_to_other_looks(mikeys):
+    looks = recommend(mikeys, Request(occasion="casual"), include=[999])
+    assert looks
+
+
+def test_without_means_leave_it_out(mikeys):
+    assert named_pieces(mikeys, "an outfit without white sneakers") == ([], [20])
+    assert named_pieces(mikeys, "an outfit without black sneakers") == ([], [])   # there are none to leave out
+    assert named_pieces(mikeys, "no sneakers, but use my black boots") == ([21], [20])
+    assert named_pieces(mikeys, "wear my boots, not the white sneakers") == ([21], [20])
+    assert named_pieces(mikeys, "something other than my boots") == ([], [21])
+    assert named_pieces(mikeys, "a casual look with my black boots") == ([21], [])
+
+
+def test_excluded_pieces_never_appear(mikeys):
+    looks = recommend(mikeys, Request(occasion="casual"), exclude=[20])
+    assert looks and all("white sneaker" not in look.names() for look in looks)
+
+
+def test_excluding_the_only_option_gives_no_look(mikeys):
+    assert recommend(mikeys, Request(occasion="casual"), exclude=[20, 21]) == []
+
+
+def test_users_real_case_maroon_shirt_and_black_sneakers():
+    wardrobe = [
+        item(1, "Maroon shirt", C.TOP, "shirt", "#6D1F2B", 3, color_name="maroon"),
+        item(2, "black pants", C.BOTTOM, "trousers", "#1A1A1A", 3, color_name="black"),
+        item(3, "black sneakers", C.SHOES, "sneakers", "#1A1A1A", 3, color_name="black"),
+        item(4, "black boots", C.SHOES, "boots", "#1A1A1A", 3, color_name="black"),
+    ]
+    want, avoid = named_pieces(wardrobe, "give me an outfit without black sneakers")
+    assert (want, avoid) == ([], [3])
+    looks = recommend(wardrobe, Request(occasion="casual"), include=want, exclude=avoid)
+    assert looks and all("black sneakers" not in look.names() for look in looks)
+
+
+def test_general_words_like_shoes_find_the_right_piece():
+    wardrobe = [
+        item(1, "Maroon shirt", C.TOP, "shirt", "#6D1F2B", 4, color_name="maroon"),
+        item(2, "black pants", C.BOTTOM, "trousers", "#1A1A1A", 4, color_name="black"),
+        item(3, "brown formal shoes", C.SHOES, "loafers", "#5C3A21", 4, color_name="brown"),
+        item(4, "black derbies", C.SHOES, "derbies", "#1A1A1A", 4, color_name="black"),
+    ]
+    assert named_pieces(wardrobe, "formal look without brown shoes") == ([], [3])
+    assert named_pieces(wardrobe, "no shoes please") == ([], [3, 4])
+    assert named_pieces(wardrobe, "something with my black pants") == ([2], [])
+    looks = recommend(wardrobe, Request(occasion="office"), exclude=[3])
+    assert looks and all("brown formal shoes" not in look.names() for look in looks)
+
+
+def test_users_case_all_three_looks_keep_the_black_boots():
+    wardrobe = [
+        item(1, "black tee shirt", C.TOP, "tee", "#1A1A1A", 2, color_name="black"),
+        item(2, "Maroon shirt", C.TOP, "shirt", "#6D1F2B", 3, color_name="maroon"),
+        item(3, "white turtleneck", C.TOP, "tee", "#F7F7F2", 3, color_name="white"),
+        item(4, "black casual pants", C.BOTTOM, "jeans", "#1A1A1A", 2, color_name="black"),
+        item(5, "cream pant", C.BOTTOM, "chinos", "#EDE3C8", 3, color_name="cream"),
+        item(6, "white sneaker", C.SHOES, "sneakers", "#F7F7F2", 2, color_name="white"),
+        item(7, "black boots", C.SHOES, "boots", "#1A1A1A", 3, color_name="black"),
+    ]
+    want, avoid = named_pieces(wardrobe, "need a outfit with black boots")
+    assert want == [7]
+    looks = recommend(wardrobe, Request(occasion="casual"), include=want, exclude=avoid)
+    assert len(looks) == 3 and all("black boots" in look.names() for look in looks)
+
+
+def test_each_colour_sticks_to_its_own_word():
+    wardrobe = [
+        item(1, "Maroon shirt", C.TOP, "shirt", "#6D1F2B", 4, color_name="maroon"),
+        item(2, "black sweatshirt", C.TOP, "shirt", "#1A1A1A", 2, color_name="black"),
+        item(3, "navy formal shirt", C.TOP, "shirt", "#1F2A44", 4, color_name="navy"),
+        item(4, "black pants", C.BOTTOM, "trousers", "#1A1A1A", 4, color_name="black"),
+        item(5, "brown formal shoes", C.SHOES, "loafers", "#5C3A21", 4, color_name="brown"),
+        item(6, "black loafers", C.SHOES, "loafers", "#1A1A1A", 4, color_name="black"),
+    ]
+    text = "i want a formal office look with navy shirt and black loafers"
+    assert named_pieces(wardrobe, text) == ([3, 6], [])
+    looks = recommend(wardrobe, Request(occasion="office"), include=[3, 6])
+    assert looks and all({"navy formal shirt", "black loafers"} <= set(look.names()) for look in looks)
+
+
+def test_says_what_is_not_in_the_wardrobe():
+    wardrobe = [
+        item(2, "black sweatshirt", C.TOP, "shirt", "#1A1A1A", 2, color_name="black"),
+        item(5, "brown formal shoes", C.SHOES, "loafers", "#5C3A21", 4, color_name="brown"),
+    ]
+    text = "i want a formal office look with navy shirt and black loafers"
+    assert named_pieces(wardrobe, text) == ([], [])
+    assert not_found(wardrobe, text) == ["navy shirt", "black loafers"]
+    assert not_found(wardrobe, "no navy shirt please") == []      # leaving out something you don't have is fine
+
+
+def test_reports_missing_types_the_user_has_none_of(mikeys):
+    assert not_found(mikeys, "office look with navy shirt and black loafers") == ["navy shirt", "black loafers"]

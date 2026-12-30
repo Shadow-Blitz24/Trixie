@@ -24,7 +24,7 @@ def main() -> None:
         secret = secrets.token_hex(32)  # fine for local use; set your own in .env to stay signed in across restarts
     try:
         ui.run(title="Trixie", port=int(os.getenv("PORT", "8080")), storage_secret=secret,
-               reload=False, show=False, favicon="🔮")
+               reload=False, show=True, favicon="🔮")
     except KeyboardInterrupt:  # Ctrl + C: stop quietly instead of printing a long traceback
         print("\nTrixie stopped.")
 

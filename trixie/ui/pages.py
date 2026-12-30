@@ -10,7 +10,7 @@ from urllib.parse import quote
 from nicegui import app, run, ui
 
 from trixie.brain.colors import COLOR_NAMES
-from trixie.brain.engine import mentioned_items, missing_for, partial_look, recommend
+from trixie.brain.engine import missing_for, named_pieces, not_found, partial_look, recommend
 from trixie.brain.models import Category, Request, Weather
 from trixie.brain.rules import OCCASIONS
 from trixie.data import db
@@ -173,13 +173,16 @@ def signin_page() -> None:
 # ---------- home ----------
 
 @ui.page("/")
-def home_page(occasion: str = "casual", note: str = "", include: str = "") -> None:
+def home_page(occasion: str = "casual", note: str = "", include: str = "", exclude: str = "", q: str = "", miss: str = "") -> None:
     user = signed_in_or_redirect()
     if not user:
         return
     state = {"occasion": occasion if occasion in OCCASIONS else "casual", "index": 0,
              "weather": Weather(temp_c=26, raining=False),
-             "include": [int(x) for x in include.split(",") if x.strip().isdigit()][:4]}
+             "include": [int(x) for x in include.split(",") if x.strip().isdigit()][:4],
+             "exclude": [int(x) for x in exclude.split(",") if x.strip().isdigit()][:10],
+             "query": " ".join(q.split())[:160],
+             "miss": [m.strip() for m in miss.split("|") if m.strip()][:4]}
     city = (user.get("city") or "").split(",")[0]
 
     with app_page("", user["name"], "Trixie"):
@@ -211,12 +214,30 @@ def home_page(occasion: str = "casual", note: str = "", include: str = "") -> No
         body.clear()
         items = wardrobe()
         with body:
+            if state["query"]:  # what the user typed in Ask Trixie, shown like a sent message
+                with ui.column().style("align-self:flex-end;align-items:flex-end;gap:4px;max-width:85%"):
+                    ui.label("You asked").classes("muted").style("font-size:12px;font-weight:600")
+                    ui.label(state["query"]).classes("tx-query")
+            if state["miss"]:
+                said = " or ".join(state["miss"]) if len(state["miss"]) == 2 else ", ".join(state["miss"])
+                ui.label(f"There's no {said} in your wardrobe yet, so Trixie worked around it.").classes(
+                    "muted").style("font-size:13px")
             if not items:
                 empty_state("Let's fill your wardrobe", "Add a few pieces you own and Trixie will start putting outfits together.",
                             "Add your first piece", "/add")
                 return
             request = Request(occasion=state["occasion"], weather=state["weather"])
-            looks = recommend(items, request, include=state["include"])
+            looks = recommend(items, request, include=state["include"], exclude=state["exclude"])
+            left_out = [it.name for it in items if it.id in state["exclude"]]
+            if left_out:
+                ui.label(f"Leaving out your {', '.join(left_out)}.").classes("muted").style("font-size:13px")
+            if not looks and left_out:
+                with ui.element("section").classes("glass").style("width:100%;box-sizing:border-box;padding:16px;display:flex;flex-direction:column;gap:10px"):
+                    ui.label("Nothing fits without those").classes("display").style("font-size:22px;font-weight:600")
+                    ui.label(f"Without your {', '.join(left_out)}, nothing in your wardrobe suits {OCCASIONS[state['occasion']].label.lower()}.").classes("muted")
+                    ui.button("Show looks with them", on_click=lambda: (state.update(exclude=[], index=0), render())).props(
+                        "flat no-caps color=white").classes("tx-btn tx-primary").style("align-self:flex-start")
+                return
             if not looks:
                 gaps = missing_for(items, request) or ["Nothing in your wardrobe fits this yet"]
                 nearly = partial_look(items, request)
@@ -241,7 +262,7 @@ def home_page(occasion: str = "casual", note: str = "", include: str = "") -> No
             look = looks[i]
             wanted = {it.id: it.name for it in items if it.id in state["include"]}
             missing = [n for k, n in wanted.items() if k not in {x.id for x in look.items}]
-            if missing and i == 0:
+            if missing:
                 ui.label(f"{', '.join(missing).capitalize()} didn't fit {OCCASIONS[state['occasion']].label.lower()}, so here's the closest look.").classes(
                     "muted").style("font-size:13px")
 
@@ -258,7 +279,7 @@ def home_page(occasion: str = "casual", note: str = "", include: str = "") -> No
             look_card(look, wear, next_look, i, len(looks))
 
     def pick(key: str) -> None:
-        state["occasion"], state["index"], state["include"] = key, 0, []
+        state["occasion"], state["index"], state["include"], state["exclude"], state["query"], state["miss"] = key, 0, [], [], "", []
         render()
 
     async def load_weather() -> None:
@@ -553,8 +574,10 @@ def ask_page() -> None:
             return
         occ = result["occasion"]
         reply = result["reply"] or f"Here's what I'd wear for {OCCASIONS[occ].label.lower()}."
-        named = mentioned_items(db.list_items(user["id"]), text)
-        ui.navigate.to(f"/?occasion={occ}&note={quote(reply)}&include={','.join(map(str, named))}")
+        clothes = db.list_items(user["id"])
+        want, avoid = named_pieces(clothes, text)
+        gone = "|".join(not_found(clothes, text))
+        ui.navigate.to(f"/?occasion={occ}&note={quote(reply)}&include={','.join(map(str, want))}&exclude={','.join(map(str, avoid))}&q={quote(text[:160])}&miss={quote(gone)}")
 
     send.on_click(ask)
     box.on("keydown.enter", ask)
